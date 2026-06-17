@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Globe</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Helvetica Neue", Arial, system-ui, sans-serif; color: #cfe6ff;
+    background: radial-gradient(130% 130% at 50% 38%, #0a1426 0%, #060b16 55%, #02040a 100%);
+    height: 100vh; overflow: hidden;
+  }
+  #c { position: fixed; inset: 0; display: block; }
+  #hud { position: fixed; inset: 0; z-index: 2; pointer-events: none;
+         display: flex; flex-direction: column; justify-content: space-between;
+         padding: 5vh 6vw; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; }
+  #live { font-size: 1.9vh; letter-spacing: .42em; text-transform: uppercase;
+          color: #6f8bb0; display: flex; align-items: center; gap: 1.1vh; }
+  #live .pip { width: 1.05vh; height: 1.05vh; border-radius: 50%; background: #58e0a0;
+               box-shadow: 0 0 1.6vh #58e0a0; animation: pulse 2.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.25} }
+  #utc { font-size: 1.9vh; letter-spacing: .28em; color: #6f8bb0;
+         font-variant-numeric: tabular-nums; }
+  .bottom { display: flex; justify-content: space-between; align-items: flex-end; }
+  #place { font-size: 4.4vh; font-weight: 300; letter-spacing: -.01em; line-height: 1; }
+  #place .sub { display: block; font-size: 1.8vh; letter-spacing: .26em;
+                text-transform: uppercase; color: #6f8bb0; margin-top: 1.1vh; font-weight: 400; }
+  #phase { text-align: right; font-size: 1.8vh; letter-spacing: .26em;
+           text-transform: uppercase; color: #6f8bb0; }
+  #phase b { display: block; font-size: 3vh; letter-spacing: -.01em; color: #cfe6ff;
+             text-transform: none; font-weight: 400; margin-top: .5vh; }
+  @media (orientation: portrait) { #place { font-size: 3.4vh; } }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <div class="top">
+      <div id="live"><span class="pip"></span><span>Earth · live</span></div>
+      <div id="utc">—</div>
+    </div>
+    <div class="bottom">
+      <div id="place"></div>
+      <div id="phase"></div>
+    </div>
+  </div>
+<script>
+  const qs = new URLSearchParams(location.search);
+  const place = qs.get("place") || "";
+  const hasPin = qs.get("lat") !== null && qs.get("lon") !== null;
+  const pinLat = parseFloat(qs.get("lat")), pinLon = parseFloat(qs.get("lon"));
+  const spin = parseFloat(qs.get("spin") || "1");          // rotations relative; 1 ≈ gentle
+  const density = (qs.get("density") || "high").toLowerCase();
+
+  // 360×180 one-degree land mask (Natural Earth 110m, rasterised offline). 1 bit = land.
+  const LAND_B64 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADf//8AAf///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB////D//////n/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/gf/x////////wAAAAAbgAAB4AAAAAAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAf//8A///////+AAAAB/ngAAAAAAAAAAH8AAAAAAAAAAAAAAAAAAAAAAAAcH3Hv/5////////8AAAAA/gAAAAAAAAAAAAD4AAAAAAAAAAAAAAAAAAAAAAcIAAQP/AH///////+AAAAAPCAAAAAAAAAAAAAYAAAAAAAAAAAAAAAAAAAAADwDAc+f+AP///////4AAAAAAAAAAAAAB4AAAAB/8AAAAAAAAAAAAAAAAAAAAAH9wc374AAAf/////8AAAAAAAAAAAAH4AAAA////AAAB/gAAAAAAAAAAAAAAAAwAAA/QAAAH/////8AAAAAAAAAAAAOAAAAP///wAAAAAAAAAAAAAAAAAAAAP8AYe+c3AAAD/////4AAAAAAAAAAAA4AAAH////++HgAOAAAAAAAAAAAAAAAfv+4+w/4gAAB/////wAAAAAAAAAAADwAHgH///////4AfgAAAAAgAAAAAAAAPf/4O4//9AAB/////wAAAAAAAAAAADwAPb////////4m//gAAAAAAAf+AAAAAA/+A8f//4AB////8gAAAAAAA/gAAAAAfv/////////////8AAAAAB///+H//H/+PeDwf+AA3////AAAAAAA//4AAAA8fv///////////////P8gAf////////A4CPz4H8AAP///wAAAAAAD///wADH/n3/////////////////8AD////////////34Z/wA///4AAAAAAAP///+M////n/////////////////+4E/////////////gD/8Af//gAAAAAAAf//5+P////f/////////////////fw/////////////6AD8YAf/wAAf8AAAA/8f+D///////////////////////AgEf///////////zw7/AAP/gAAP4AAAB/4/+f//////////////////////8AMAf//////////+DIA/gAH/gAAAAAAAH/z/////////////////////////+AAH///////////8AwgOAAD+AAAAAAAA//H/////////////////////////6AAP///////////wAA/AAAB+AAAAAAAB/+H//////////////////////nP+AAAH//z////////wAA/wAAAOAAAAAAAB//D/////////////////////+A/4AAAA/zAD///////gAA/4wAAAAAAAAAAB//Ab///////////////////+eDgAAAAABwAA///////4AA/94AAAAAAAAAYA5+A///////////////////4AAHAAAAAADcAAD//////4AAf/8AAAAAAAAA8AC+C///////////////////wAAfgAAAAAMAAAA///////wAf/8AAAAAAAAA4AO8H///////////////////AAA/gAAAABgAAAA///////8A///AAAAAAAAA8ANwH//////////////////8AAB/AAAAAEAAAAAf///////z///4AAAAAAAHOAEDv//////////////////+AAA+AAAAAAAAAABH///////x///8AAAAAAAHHAf/////////////////////6AA8AAAAAAAAAAAD///////x///8AAAAAAAGPz//////////////////////6AAwAAAAAAAAAAAD///////9///6AAAAAAAAPj//////////////////////6AAQAAAAAAAAAAAC///////////MAAAAAAAAYf//////////////////////7AAAAAAAAAAAAAABv////////+MNAAAAAAAAD///////////////////////zAAAAAAAAAAAAAAAH////////7gfgAAAAAAAf///////////////////////yAAAAAAAAAAAAAAAL/////////gCgAAAAAAAH///////////////////////iAAAAAAAAAAAAAAAP/////////pAAAAAAAAAD/////uP/x//////////////DAAAAAAAAAAAAAAAP/////////+AAAAAAAAAB//v//Gf/B/////////////+AAAAAAAAAAAAAAAAP////////8wAAAAAAAAAB//H/+AP+P/////////////8CAAAAAAAAAAAAAAAP////////wAAAAAAAAADj/jz/8AD/H/////////////4HgAAAAAAAAAAAAAAP////////gAAAAAAAAAH/4Bw/8AA/B////////////+APAAAAAAAAAAAAAAAP////////gAAAAAAAAAH/wA8f8Ph/g////////////8AAAAAAAAAAAAAAAAAP///////8AAAAAAAAAAH/gMHfJ///x///////////v4AMAAAAAAAAAAAAAAAP///////8AAAAAAAAAAH/AMCOP///h//////////+JwAMAAAAAAAAAAAAAAAH///////4AAAAAAAAAAH/AAAHH///g//////////8BwAIAAAAAAAAAAAAAAAH///////wAAAAAAAAAAH+AAYGH///w//////////+w4A4AAAAAAAAAAAAAAAD///////wAAAAAAAAAAAgf+ACBs//////////////g4D4AAAAAAAAAAAAAAAB///////wAAAAAAAAAAAj/+AAAA//////////////AYf4AAAAAAAAAAAAAAAA///////gAAAAAAAAAAB//8AAAA//////////////Ah2AAAAAAAAAAAAAAAAAP/////+AAAAAAAAAAAD//+AAAB//////////////gDwAAAAAAAAAAAAAAAAAH/////8AAAAAAAAAAAH///4GAB//////////////gDAAAAAAAAAAAAAAAAAAG/////4AAAAAAAAAAAP///8P4h//////////////wCAAAAAAAAAAAAAAAAAACf////4AAAAAAAAAAAP////v////////////////gAAAAAAAAAAAAAAAAAAABP//hgYAAAAAAAAAAAP//////3//P///////////wAAAAAAAAAAAAAAAAAAAAv//AAYAAAAAAAAAAAf//////9//H///////////wAAAAAAAAAAAAAAAAAAAB3/+AAcAAAAAAAAAAB///////4//h///////////gAAAAAAAAAAAAAAAAAAAAR/+AANAAAAAAAAAAD///////8//wH//////////AAAAAAAAAAAAAAAAAAAAAJ/+AAEAAAAAAAAAAH///////+f/0B/////////+AAAAAAAAAAAAAAAAAAAAAI/8AAAAAAAAAAAAAH///////+f/44Af///////+QAAAAAAAAAAAAAAAAAAAAAf8AAAAAAAAAAAAAP////////H//+AP///////4gAAAAAAAAAAAAAAAAAAAAAP8AAuAAAAAAAAAAP////////H///AD///v///ggAAAAAAAAAAAAAAAAAAAAAH+AABgAAAAAAAAAf////////n//+AD//4P//YAAAAAAAAAAAAAAAAAAAAAAAP+A4AYAAAAAAAAAP////////j//+AAf/4H/+AAAAAAAAAAAAAAAAgAAAAAAAH/B4ABwAAAAAAAAP////////h//8AAf/gD/8YAAAAAAAAAAAAAAAAAAAAAAAD/nwAD9AAAAAAAAP////////x//4AAf/AD/8QAAAAAAAAAAAAAAAAAAAAAAAAf/wAAAAAAAAAAAP////////4//gAAf+AD/+AAwAAAAAAAAAAAAAAAAAAAAAAH/wAAAAAAAAAAAf////////4f+AAAf8AD//AAwAAAAAAAAAAAAAAAAAAAAAAAH/AAAAAAAAAAAf////////8f8AAAPwAAP/gAwAAAAAAAAAAAAAAAAAAAAAAAD/gAAAAAAAAAAf////////+fgAAAPwAAP/gAwAAAAAAAAAAAAAAAAAAAAAAAA/AAAAAAAAAAAf/////////eAAAAHwAAP/gAMAAAAAAAAAAAAAAAAAAAAAAAAHgAAAAAAAAAAf/////////gAAAAHwAAM/gACAAAAAAAAAAAAAAAAAAAAAAAADABAAAAAAAAAP/////////gYAAADwAAEfgAJAAAAAAAAAAAAAAAAAAAAAAAADgPfKAAAAAAAH/////////34AAADwAAIOABAAAAAAAAAAAAAAAAAAAAAAAAAAyPf+AAAAAAAD//////////4AAADoAAIEACBAAAAAAAAAAAAAAAAAAAAAAAAA8///AAAAAAAB//////////wAAABIAAMAAAFAAAAAAAAAAAAAAAAAAAAAAAAAE///gAAAAAAB//////////wAAAAMAAEAAALgAAAAAAAAAAAAAAAAAAAAAAAAAf//wAAAAAAAf/////////gAAAAMAADAAMCAAAAAAAAAAAAAAAAAAAAAAAAAA////gAAAAAAP/B///////gAAAAAAADgAOAAAAAAAAAAAAAAAAAAAAAAAAAAAf///wAAAAAACAA///////AAAAAAAAxgA+AAAAAAAAAAAAAAAAAAAAAAAAAAAf///4AAAAAAAAAD/////+AAAAAAAAZgB4AAAAAAAAAAAAAAAAAAAAAAAAAAB////4AAAAAAAAAD/////8AAAAAAAAMwH8AAAAAAAAAAAAAAAAAAAAAAAAAAB////8AAAAAAAAAH/////4AAAAAAAAHQf8AIAAAAAAAAAAAAAAAAAAAAAAAAD////8AAAAAAAAAH/////gAAAAAAAAHgf88IAAAAAAAAAAAAAAAAAAAAAAAAD////+AAAAAAAAAH/////AAAAAAAAADwf8AAgAAAAAAAAAAAAAAAAAAAAAAAH/////4AAAAAAAAH/////AAAAAAAAABwP5wBwAAAAAAAAAAAAAAAAAAAAAAAH/////6AAAAAAAAD////+AAAAAAAAAB8P5wATwAAAAAAAAAAAAAAAAAAAAAAD//////4AAAAAAAB////8AAAAAAAAAA8AxQif+AAAAAAAAAAAAAAAAAAAAAAH//////8AAAAAAAB////4AAAAAAAAAAcAAIAD/gAAAAAAAAAAAAAAAAAAAAAH///////gAAAAAAA////4AAAAAAAAAAMAAIAI/ywAAAAAAAAAAAAAAAAAAAAH///////gAAAAAAA////4AAAAAAAAAADgAAAI/8BAAAAAAAAAAAAAAAAAAAAD///////gAAAAAAAf///4AAAAAAAAAAB+AAAA/4AIAAAAAAAAAAAAAAAAAAAB///////gAAAAAAAf///4AAAAAAAAAAAAmogAOMAAAAAAAAAAAAAAAAAAAAAB///////AAAAAAAAf///8AAAAAAAAAAAABCAAAGADAAAAAAAAAAAAAAAAAAAA///////AAAAAAAAf///8AAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAf/////+AAAAAAAAP///8AAAAAAAAAAAAAAAgCAAAAAAAAAAAAAAAAAAAAAAAf/////8AAAAAAAAf///+AQAAAAAAAAAAAAB+CAAAAAAAAAAAAAAAAAAAAAAAP/////4AAAAAAAAf///+AQAAAAAAAAAAAAD8DAAAAAAAAAAAAAAAAAAAAAAAP/////4AAAAAAAA////+AwAAAAAAAAAAAA38DgAAAAAAAAAAAAAAAAAAAAAAH/////4AAAAAAAA////8BwAAAAAAAAAAAD/8DgAAAAAAAAAAAAAAAAAAAAAAB/////4AAAAAAAA////8PwAAAAAAAAAAAD//HwAABABAAAAAAAAAAAAAAAAAAf////4AAAAAAAA////wPgAAAAAAAAAAAP//3wAAAACAAAAAAAAAAAAAAAAAAP////wAAAAAAAA////APgAAAAAAAAAAAP///wAAAAAAAAAAAAAAAAAAAAAAAP////wAAAAAAAAf//+APgAAAAAAAAAAAf///4AAAAAAAAAAAAAAAAAAAAAAAP////wAAAAAAAAf//+APgAAAAAAAAAAD////+AAIAAAAAAAAAAAAAAAAAAAAP////gAAAAAAAAP//+AfAAAAAAAAAAAf////+AAEAAAAAAAAAAAAAAAAAAAAP////AAAAAAAAAP///AfAAAAAAAAAAA//////AAAAAAAAAAAAAAAAAAAAAAAP///4AAAAAAAAAP//+APAAAAAAAAAAA//////gAAAAAAAAAAAAAAAAAAAAAAf///gAAAAAAAAAH//+AOAAAAAAAAAAB//////wAAAAAAAAAAAAAAAAAAAAAAf///AAAAAAAAAAH//4AEAAAAAAAAAAA//////4AAAAAAAAAAAAAAAAAAAAAAf//+AAAAAAAAAAH//4AAAAAAAAAAAAB//////4AAAAAAAAAAAAAAAAAAAAAAf//+AAAAAAAAAAH//4AAAAAAAAAAAAA//////4AAAAAAAAAAAAAAAAAAAAAAf//+AAAAAAAAAAD//wAAAAAAAAAAAAAf/////8AAAAAAAAAAAAAAAAAAAAAAf//8AAAAAAAAAAB//gAAAAAAAAAAAAAf/////4AAAAAAAAAAAAAAAAAAAAAA///8AAAAAAAAAAB//gAAAAAAAAAAAAAf/////4AAAAAAAAAAAAAAAAAAAAAA///4AAAAAAAAAAA//AAAAAAAAAAAAAAP/////4AAAAAAAAAAAAAAAAAAAAAAf//wAAAAAAAAAAA/+AAAAAAAAAAAAAAP/AP//wAAAAAAAAAAAAAAAAAAAAAA///gAAAAAAAAAAA/4AAAAAAAAAAAAAAf8AG//gAAAAAAAAAAAAAAAAAAAAAA//3AAAAAAAAAAAAYAAAAAAAAAAAAAAAOAAF//gAAAAAAAAAAAAAAAAAAAAAB//4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//AAABAAAAAAAAAAAAAAAAAAB//4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/AAAAgAAAAAAAAAAAAAAAAAD//4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/AAAAQAAAAAAAAAAAAAAAAAB//gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABYAAAAcAAAAAAAAAAAAAAAAAB/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAD/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAAAAAAAAAAAAAAAD/gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcAAADQAAAAAAAAAAAAAAAAAD/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcAAAHAAAAAAAAAAAAAAAAAAB/gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAOAAAAAAAAAAAAAAAAAAD/gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAH+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB4AAAAAAAAAAAAAAAAAAH+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAH/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH4BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAH4AAAAAAB4HgAD8AAAAAAAAAAAAAAAAAAAAAAAAADgAAAAAAAAAAAAAAAAAA//AAAD//////////wAAAAAAAAAAAAAAAAAAAAAAADgAAAAAAAAAAAAAAAAAf///4Af///////////AAAAAAAAAAAAAAAAAAAAAAAz4AAAAAAAAAAAAAAAPz////8B/////////////wAAAAAAAAAAAAAAAAAAAAA78AAAAAAAAAAA8/8///////wf/////////////+AAAAAAAAAAAAAAAAAAAAH9+AAAAAAAAZ////////////w////////////////4AAAAAAAAAAAAAAAAAAAB+AAAAAAAB//////////////////////////////4AAAAAAAAABmAAB8f+HB/+AAAAAAAP//////////////////////////////gAAAAAAAAP/c/oAf/////4AAAAAAAP/////////////////////////////8AAAAAAAD/////////////gAAAAAAB//////////////////////////////wAAAAAAAD////////////wAAAAAAP///////////////////////////////wAAAAAD/////////////4AAAAAAD////////////////////////////////wAAAADh/////////////AAAAB8A/////////////////////////////////+AAAAA4Af///////////gAAAH+AA///////////////////////////////+AAAAAAAAH///////////+A/A/wAA///////////////////////////////8AAAAAAAf//////////////gAAAf////////////////////////////////+AAAAAAAH///////////////h////////////////////////////////////wAAAAAAP/////////////////////////////////////////////////////gA+/gAAH/////////////////////////////////////////////////////8/////v//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////";
+  const W = 360, H = 180;
+  const maskBytes = (() => {
+    const bin = atob(LAND_B64), b = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return b;
+  })();
+  const isLand = (x, y) => { const i = y * W + x; return (maskBytes[i >> 3] >> (7 - (i & 7))) & 1; };
+
+  // Precompute land points (unit-sphere coords + colour role). Step controls dot count.
+  const step = density === "low" ? 3 : density === "med" ? 2 : 1;
+  const DEG = Math.PI / 180;
+  const pts = [];
+  for (let y = 0; y < H; y += step) {
+    const lat = 90 - (y + 0.5) * (180 / H);
+    for (let x = 0; x < W; x += step) {
+      if (!isLand(x, y)) continue;
+      const lon = -180 + (x + 0.5) * (360 / W);
+      const phi = lat * DEG, lam = lon * DEG;
+      const cphi = Math.cos(phi);
+      pts.push({
+        x: cphi * Math.sin(lam), y: Math.sin(phi), z: cphi * Math.cos(lam),
+        lat: phi, lon: lam,
+      });
+    }
+  }
+
+  const c = document.getElementById("c"), ctx = c.getContext("2d");
+  let dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+  let W2, H2, cx, cy, R;
+  function resize() {
+    W2 = c.width = Math.round(innerWidth * dpr);
+    H2 = c.height = Math.round(innerHeight * dpr);
+    cx = W2 / 2; cy = H2 * 0.5;
+    R = Math.min(W2, H2) * 0.40;
+  }
+  resize(); addEventListener("resize", resize);
+
+  const TILT = -21 * DEG;                  // tip north pole toward viewer
+  const cosT = Math.cos(TILT), sinT = Math.sin(TILT);
+
+  // Subsolar point: where the sun is straight overhead right now (drives day/night).
+  function subsolar(date) {
+    const d = date || new Date();
+    const start = Date.UTC(d.getUTCFullYear(), 0, 0);
+    const dayOfYear = (Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - start) / 86400000;
+    const decl = -23.44 * Math.cos(DEG * (360 / 365) * (dayOfYear + 10));   // approx declination
+    const utcHours = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
+    const sunLon = -15 * (utcHours - 12);                                   // noon at 0° at 12:00 UTC
+    return { lat: decl * DEG, lon: sunLon * DEG };
+  }
+
+  function sunVector(s) {
+    // direction to sun in the same frame as land points (pre-rotation), then rotate with globe
+    return { x: Math.cos(s.lat) * Math.sin(s.lon), y: Math.sin(s.lat), z: Math.cos(s.lat) * Math.cos(s.lon) };
+  }
+
+  function rot(p, c1, s1) {
+    // rotate about Y (spin), then tilt about X
+    const x = p.x * c1 + p.z * s1;
+    const z = -p.x * s1 + p.z * c1;
+    const y = p.y;
+    const y2 = y * cosT - z * sinT;
+    const z2 = y * sinT + z * cosT;
+    return { x, y: y2, z: z2 };
+  }
+
+  const start = performance.now();
+  let last = 0;
+
+  function draw(t) {
+    requestAnimationFrame(draw);
+    if (t - last < 33) return;                 // ~30fps cap for the Portal
+    last = t;
+
+    const elapsed = (t - start) / 1000;
+    const lon0 = elapsed * 0.06 * spin;        // radians; slow drift
+    const c1 = Math.cos(lon0), s1 = Math.sin(lon0);
+
+    ctx.clearRect(0, 0, W2, H2);
+
+    // --- atmosphere halo behind the globe ---
+    const halo = ctx.createRadialGradient(cx, cy, R * 0.86, cx, cy, R * 1.22);
+    halo.addColorStop(0, "rgba(70,150,255,0)");
+    halo.addColorStop(0.55, "rgba(70,150,255,0.18)");
+    halo.addColorStop(1, "rgba(70,150,255,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(cx, cy, R * 1.22, 0, 7); ctx.fill();
+
+    // --- ocean sphere ---
+    const ocean = ctx.createRadialGradient(cx - R * 0.32, cy - R * 0.36, R * 0.1, cx, cy, R);
+    ocean.addColorStop(0, "#15314f");
+    ocean.addColorStop(0.6, "#0c2034");
+    ocean.addColorStop(1, "#06101c");
+    ctx.fillStyle = ocean;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+
+    // sun direction, rotated into view frame
+    const sv = rot(sunVector(subsolar()), c1, s1);
+
+    // --- land dots ---
+    const baseR = Math.max(1.1, R * 0.0085) * dpr / dpr; // px
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const r = rot(p, c1, s1);
+      if (r.z <= 0.02) continue;               // back hemisphere
+      const px = cx + r.x * R, py = cy - r.y * R;
+      const limb = Math.pow(r.z, 0.55);        // fade toward edge
+      // day/night: dot normal (== r) dotted with sun
+      const lit = r.x * sv.x + r.y * sv.y + r.z * sv.z;
+      let col, a;
+      if (lit > 0.04) {                        // daylit land — cool bright
+        const k = Math.min(1, 0.35 + lit);
+        col = `rgba(${90 + 90 * k | 0},${190 + 50 * k | 0},${200 + 40 * k | 0},`;
+        a = (0.55 + 0.45 * limb);
+      } else {                                 // night side — warm city glow
+        col = "rgba(255,176,84,";
+        a = (0.28 + 0.4 * limb) * (lit > -0.18 ? 1 : 0.6);
+      }
+      const rad = baseR * (0.7 + 0.6 * limb);
+      ctx.fillStyle = col + a.toFixed(3) + ")";
+      ctx.beginPath(); ctx.arc(px, py, rad, 0, 7); ctx.fill();
+    }
+
+    // --- terminator sheen / rim light ---
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+    const rim = ctx.createRadialGradient(cx, cy, R * 0.78, cx, cy, R);
+    rim.addColorStop(0, "rgba(120,180,255,0)");
+    rim.addColorStop(1, "rgba(150,200,255,0.22)");
+    ctx.fillStyle = rim; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    ctx.restore();
+
+    // --- location pin ---
+    if (hasPin && !isNaN(pinLat) && !isNaN(pinLon)) {
+      const phi = pinLat * DEG, lam = pinLon * DEG, cp = Math.cos(phi);
+      const r = rot({ x: cp * Math.sin(lam), y: Math.sin(phi), z: cp * Math.cos(lam) }, c1, s1);
+      if (r.z > 0) {
+        const px = cx + r.x * R, py = cy - r.y * R;
+        const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.2);
+        ctx.strokeStyle = `rgba(255,90,120,${0.7 - 0.5 * pulse})`;
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.beginPath(); ctx.arc(px, py, (6 + 10 * pulse) * dpr, 0, 7); ctx.stroke();
+        ctx.fillStyle = "#ff5a78";
+        ctx.shadowColor = "#ff5a78"; ctx.shadowBlur = 12 * dpr;
+        ctx.beginPath(); ctx.arc(px, py, 3.4 * dpr, 0, 7); ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+  }
+  requestAnimationFrame(draw);
+
+  // --- HUD ---
+  const el = id => document.getElementById(id);
+  if (place) el("place").innerHTML = `${place}<span class="sub">your position</span>`;
+  else el("place").innerHTML = `Earth<span class="sub">110m coastline · dotted</span>`;
+
+  function tick() {
+    const now = new Date();
+    el("utc").textContent = now.toISOString().slice(11, 16) + " UTC";
+    const s = subsolar(now);
+    const slatDeg = (s.lat / DEG), slonDeg = (s.lon / DEG);
+    const hemi = slatDeg >= 0 ? "N" : "S";
+    el("phase").innerHTML = `subsolar point<b>${Math.abs(slatDeg).toFixed(1)}°${hemi} · ${slonDeg.toFixed(0)}°</b>`;
+  }
+  tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>

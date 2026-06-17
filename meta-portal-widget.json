@@ -1,0 +1,24 @@
+{
+  "name": "Globe",
+  "description": "The whole Earth as a slowly turning field of dots, with a live day/night terminator. Offline - real 110m coastline, zero calls.",
+  "entry": "index.html",
+  "dwellSec": 45,
+  "aspect": "16:9",
+  "category": "Ambient",
+  "author": "GodricTM",
+  "screenshots": ["screenshot.png"],
+  "config": [
+    { "key": "where", "type": "location", "label": "Mark a location (optional)",
+      "default": "@global.location", "help": "Drops a pulsing pin where you are." },
+    { "key": "density", "type": "select", "label": "Dot density", "options": ["low", "med", "high"], "default": "high" },
+    { "key": "spin", "type": "number", "label": "Spin speed", "default": 1, "help": "1 is a gentle drift; 2 turns twice as fast." }
+  ],
+  "urlParams": {
+    "lat": "{where.lat}",
+    "lon": "{where.lon}",
+    "place": "{where.name}",
+    "density": "{density}",
+    "spin": "{spin}"
+  },
+  "permissions": []
+}
